@@ -11,7 +11,7 @@ Run ``python molecule3d.py --help`` for the command line.
 
 import argparse
 import sys
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from rdkit import Chem, RDLogger
@@ -34,6 +34,7 @@ class Result3D:
     mol: Chem.Mol           # with hydrogens and one 3D conformer
     forcefield: str         # "MMFF94", "UFF" or "none"
     energy: float | None    # kcal/mol, after optimization
+    undefined_stereo: list[int] = field(default_factory=list)  # stereocenters the input left open (1-based)
 
     @property
     def formula(self) -> str:
@@ -47,6 +48,15 @@ class Result3D:
     def smiles(self) -> str:
         return Chem.MolToSmiles(Chem.RemoveHs(self.mol))
 
+    @property
+    def stereocenters(self) -> list[dict]:
+        """R/S label of each stereocenter in the 3D model; `defined` is False if the input left it open."""
+        return [
+            {"atom": idx + 1, "element": self.mol.GetAtomWithIdx(idx).GetSymbol(),
+             "label": label, "defined": idx + 1 not in self.undefined_stereo}
+            for idx, label in _chiral_centers(self.mol) if label.upper() in ("R", "S")
+        ]
+
     def export(self, fmt: str) -> str:
         return export(self.mol, fmt)
 
@@ -58,6 +68,7 @@ class Result3D:
             "num_atoms": self.mol.GetNumAtoms(),
             "num_heavy_atoms": self.mol.GetNumHeavyAtoms(),
             "charge": Chem.GetFormalCharge(self.mol),
+            "stereocenters": self.stereocenters,
             "forcefield": self.forcefield,
             "energy": None if self.energy is None else round(self.energy, 3),
         }
@@ -114,6 +125,8 @@ def _check_and_finish(mol: Chem.Mol | None, source: str) -> Chem.Mol:
         ) from None
     except Exception as err:  # RDKit raises several exception types
         raise MoleculeError(f"The structure is not valid: {err}") from None
+    # Reading with sanitize=False skips this; without it cis/trans from a SMILES is lost.
+    Chem.AssignStereochemistry(mol, cleanIt=True, force=True)
     return mol
 
 
@@ -144,6 +157,11 @@ def from_file(path: str | Path) -> Chem.Mol:
 
 # ---------------------------------------------------------------- 3D
 
+def _chiral_centers(mol: Chem.Mol) -> list[tuple[int, str]]:
+    """(atom index, "R" / "S" / "?") for each tetrahedral stereocenter."""
+    return Chem.FindMolChiralCenters(mol, includeUnassigned=True, useLegacyImplementation=False)
+
+
 def _forcefield(mol: Chem.Mol, conf_id: int):
     """MMFF94 force field for one conformer, or UFF when MMFF has no parameters."""
     if AllChem.MMFFHasAllMoleculeParams(mol):
@@ -156,6 +174,7 @@ def _forcefield(mol: Chem.Mol, conf_id: int):
 
 def make_3d(mol: Chem.Mol, seed: int = 42, conformers: int = DEFAULT_CONFORMERS) -> Result3D:
     """Add hydrogens, build `conformers` 3D shapes, optimize them and keep the lowest-energy one."""
+    undefined = [idx + 1 for idx, label in _chiral_centers(mol) if label == "?"]
     mol = Chem.AddHs(Chem.Mol(mol))
     mol.RemoveAllConformers()
     conformers = max(1, min(int(conformers), MAX_CONFORMERS))
@@ -183,7 +202,7 @@ def make_3d(mol: Chem.Mol, seed: int = 42, conformers: int = DEFAULT_CONFORMERS)
     best = Chem.Mol(mol, confId=best_id)
     # The 3D coordinates define the stereochemistry the drawing left open.
     Chem.AssignStereochemistryFrom3D(best)
-    return Result3D(mol=best, forcefield=forcefield, energy=energy)
+    return Result3D(mol=best, forcefield=forcefield, energy=energy, undefined_stereo=undefined)
 
 
 def smiles_to_3d(smiles: str, seed: int = 42, conformers: int = DEFAULT_CONFORMERS) -> Result3D:
@@ -215,8 +234,12 @@ def to_drawing(mol: Chem.Mol) -> dict:
             "y": round(pos.y * scale, 4),
             "charge": atom.GetFormalCharge(),
         })
+    # Wedge and hash bonds; the narrow end is the first atom ("a") of the bond.
+    Chem.WedgeMolBonds(mol, conf)
+    stereo = {Chem.BondDir.BEGINWEDGE: "wedge", Chem.BondDir.BEGINDASH: "hash"}
     bonds = [
-        {"a": b.GetBeginAtomIdx(), "b": b.GetEndAtomIdx(), "order": int(b.GetBondTypeAsDouble())}
+        {"a": b.GetBeginAtomIdx(), "b": b.GetEndAtomIdx(), "order": int(b.GetBondTypeAsDouble()),
+         "stereo": stereo.get(b.GetBondDir())}
         for b in mol.GetBonds()
     ]
     return {"atoms": atoms, "bonds": bonds}

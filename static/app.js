@@ -27,6 +27,7 @@ $("#toolbar").addEventListener("click", (e) => {
   else sketcher.setTool(kind, value);
 });
 
+$("#show-numbers").addEventListener("change", (e) => sketcher.setShowNumbers(e.target.checked));
 $("#undo").addEventListener("click", () => sketcher.undo());
 $("#clear").addEventListener("click", () => sketcher.clear());
 document.addEventListener("keydown", (e) => {
@@ -151,11 +152,20 @@ $("#spin").addEventListener("change", () => viewer && viewer.spin($("#spin").che
 
 // ---------------------------------------------------------------- info and downloads
 
+/** "C2 (R), C5 (S, not defined in the drawing)" */
+function stereoText(centers) {
+  if (!centers.length) return "none";
+  return centers
+    .map((c) => `${c.element}${c.atom} (${c.label}${c.defined ? "" : ", not defined: chosen by the program"})`)
+    .join(", ");
+}
+
 function showInfo() {
   $("#i-formula").textContent = result.formula;
   $("#i-mw").textContent = `${result.molecular_weight.toFixed(2)} g/mol`;
   $("#i-smiles").textContent = result.smiles;
   $("#i-atoms").textContent = `${result.num_atoms} (${result.num_heavy_atoms} heavy atoms)`;
+  $("#i-stereo").textContent = stereoText(result.stereocenters);
   $("#i-energy").textContent = result.energy === null
     ? `not available (${result.forcefield})`
     : `${result.energy.toFixed(2)} kcal/mol (${result.forcefield})`;

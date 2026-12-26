@@ -8,12 +8,12 @@ Final project for the Weizmann Institute course **Programming in Python using AI
 Chemists think in flat drawings, but molecules are 3D objects. The angle between bonds, ring puckering and how bulky groups sit relative to each other only show up in 3D. Building a 3D model normally means a heavy desktop program (Avogadro, GaussView, ChemDraw 3D). This project does it in the browser, from a simple sketch, in about a second.
 
 ## What it does
-1. **Draw** the 2D structure in the sketcher on the left: atoms, single/double/triple bonds, rings and charges. Hydrogens are optional: they are added automatically, like in a normal skeletal drawing.
+1. **Draw** the 2D structure in the sketcher on the left: atoms, single/double/triple bonds, wedge/hash bonds, rings and charges. Hydrogens are optional: they are added automatically, like in a normal skeletal drawing.
    Or type a **SMILES** string (for example `CC(=O)Oc1ccccc1C(=O)O` for aspirin) or pick one of the example molecules.
 2. Press **Generate 3D**.
 3. The program checks the drawing (for example, a carbon with 5 bonds is an error, and the message says which atom), adds the hydrogens, builds 3D coordinates and relaxes them with a force field.
 4. The **3D model** appears on the right. Rotate it with the mouse, zoom with the wheel, switch between ball-and-stick, stick, space-filling and wire styles, hide the hydrogens and turn on spinning. **Another conformer** shows a different possible shape of the same molecule.
-5. The page also shows the formula, the molecular weight, the canonical SMILES and the force-field energy.
+5. The page also shows the formula, the molecular weight, the canonical SMILES, the stereocenters (R/S) and the force-field energy.
 6. **Download** the 3D structure as `.mol`, `.sdf`, `.xyz` or `.pdb`, ready for other programs (Avogadro, PyMOL, ORCA, Gaussian...).
 
 ## How the 3D structure is made
@@ -34,12 +34,21 @@ This gives a reasonable, chemically sensible shape (correct bond lengths and ang
 | Bond two atoms | Drag from one atom to the other |
 | Change an element | Pick an element, click on the atom |
 | Change bond order | Pick a bond tool (single / double / triple) and click on the bond. With the single-bond tool, clicking a bond cycles single, double, triple |
+| Wedge / hash bond | Pick the wedge or hash tool and click on a bond, or drag from an atom. The narrow end is the stereocenter; click the bond again to turn it around |
 | Add a ring | Pick the benzene or cyclohexane tool, click on an empty spot, an atom (ring joined at that atom) or a bond (fused ring) |
 | Charge | Pick `+` or `−` and click on an atom |
 | Delete | Pick the eraser and click on an atom or bond |
+| Atom numbers | Tick the box to see the numbers used in the error messages and the stereocenter list |
 | Undo / clear | Buttons above the canvas (also `Ctrl+Z`) |
 
 Carbon atoms are drawn as plain line ends, like in a normal skeletal formula; other elements show their symbol.
+
+## Stereochemistry
+- **Stereocenters (R/S):** draw a wedge (toward you) or hash (away from you) bond with its narrow end at the stereocenter. In a SMILES use `@`/`@@` (`C[C@H](N)C(=O)O` is L-alanine). SMILES and example molecules are loaded into the sketcher with their wedges, so you can edit them without losing the stereochemistry.
+- **Double bonds (cis/trans):** taken from the shape of the drawing, no special bond is needed.
+- The page lists each stereocenter of the 3D model with its R/S label.
+
+To see it work: load `C[C@H](N)C(=O)O`, generate (S), then click the wedge/hash bond with the *other* tool and generate again (R).
 
 ## Installation
 You need Python 3.10 or newer.
@@ -88,10 +97,10 @@ The output format follows the file extension (`.mol`, `.sdf`, `.xyz`, `.pdb`). W
 ```bash
 python -m pytest
 ```
-The tests check the chemistry (bond lengths, angles, flat benzene, chair cyclohexane, charges, hydrogens), the error messages for bad drawings and the web API.
+The tests check the chemistry (bond lengths, angles, flat benzene, chair cyclohexane, charges, hydrogens, R/S and cis/trans), the error messages for bad drawings and the web API.
 
 ## Limitations
-- Stereochemistry (wedge/hash bonds) cannot be drawn yet. When a molecule has a stereocenter that the drawing does not define, one of the possible 3D forms is chosen. With SMILES you can define it (`C[C@H](N)C(=O)O` is L-alanine).
+- If the drawing (or SMILES) leaves a stereocenter open, the program chooses one of the possible 3D forms. The Stereocenters row marks these as "not defined".
 - 10 conformers are tried. For flexible molecules (long chains) there are many more possible shapes, so the result is a low-energy shape, not guaranteed to be the lowest. Use `--conformers 50` on the command line to search more.
 - Very large molecules (more than about 200 heavy atoms) are refused, to keep the server fast.
 
@@ -107,7 +116,7 @@ The tests check the chemistry (bond lengths, angles, flat benzene, chair cyclohe
 | `tests/` | pytest tests |
 
 ## Prompts to AI
-The project was made with Claude Code (Claude Opus 5.5). I first wrote this README (the "What it does", "How the 3D structure is made", "Sketcher controls" and "Usage" sections) and then asked:
+The first version was made with Claude Code (Claude Opus 5.5). I first wrote this README (the "What it does", "How the 3D structure is made", "Sketcher controls" and "Usage" sections) and then asked:
 
 1. *"Here is the README.md of my project. Generate the code it describes: a Flask app with a 2D molecule sketcher and a 3D viewer, RDKit for the 3D generation, a command line, and pytest tests."*
 2. *"Draw carbons without a label like a skeletal formula, and make the error message say which atom has a wrong valence."*
@@ -116,3 +125,5 @@ The project was made with Claude Code (Claude Opus 5.5). I first wrote this READ
 5. *"Add tests that check the geometry is chemically right: C–C bond lengths, tetrahedral angles, flat benzene and chair cyclohexane."*
 6. The chair test failed: with one random start, cyclohexane sometimes came out as a twist-boat. *"Generate several conformers and keep the one with the lowest MMFF energy, and add a button to see another conformer."*
 7. *"The single and double bond buttons look the same; use small icons for the bond and ring tools."*
+
+For day 9 (Claude Code, Claude Opus 5.6) the prompt was the assignment text itself, *"Continue building your end-of-semester project"*. The AI picked the first item of the Limitations list, stereochemistry, and added the wedge/hash bonds, the R/S labels and the atom numbers.

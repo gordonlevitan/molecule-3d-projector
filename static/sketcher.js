@@ -5,6 +5,7 @@ const BOND_PX = 40;          // length of a drawn bond in pixels
 const ANGSTROM_PER_PX = 1.5 / BOND_PX;
 const HIT_ATOM = 12;
 const HIT_BOND = 7;
+const MOL_STEREO = { wedge: 1, hash: 6 };   // bond stereo codes in a MOL file
 const SVG_NS = "http://www.w3.org/2000/svg";
 
 const ELEMENT_COLORS = {
@@ -17,12 +18,14 @@ export class Sketcher {
     this.svg = svg;
     this.onChange = onChange || (() => {});
     this.atoms = [];   // {id, el, x, y, charge}
-    this.bonds = [];   // {id, a, b, order}   (a, b are atom ids)
+    this.bonds = [];   // {id, a, b, order, stereo}   (a, b are atom ids; stereo is
+                       // null, "wedge" or "hash", with the narrow end at a)
     this.nextId = 1;
     this.tool = { kind: "element", value: "C" };
     this.history = [];
     this.drag = null;
     this.hover = null;
+    this.showNumbers = false;
 
     svg.addEventListener("pointerdown", (e) => this._down(e));
     svg.addEventListener("pointermove", (e) => this._move(e));
@@ -34,6 +37,8 @@ export class Sketcher {
   // ------------------------------------------------------------ public API
 
   setTool(kind, value) { this.tool = { kind, value }; }
+
+  setShowNumbers(on) { this.showNumbers = on; this.render(); }
 
   isEmpty() { return this.atoms.length === 0; }
 
@@ -51,7 +56,7 @@ export class Sketcher {
     this._changed();
   }
 
-  /** Load {atoms:[{element,x,y,charge}], bonds:[{a,b,order}]} with coordinates in Ångström. */
+  /** Load {atoms:[{element,x,y,charge}], bonds:[{a,b,order,stereo}]} with coordinates in Ångström. */
   load(drawing) {
     this._save();
     this.atoms = []; this.bonds = [];
@@ -64,7 +69,7 @@ export class Sketcher {
       height / 2 - (a.y - cy) / ANGSTROM_PER_PX,
       a.element, a.charge || 0,
     ).id);
-    for (const b of drawing.bonds) this._addBond(ids[b.a], ids[b.b], b.order);
+    for (const b of drawing.bonds) this._addBond(ids[b.a], ids[b.b], b.order, b.stereo);
     this.render();
     this.onChange({ fromLoad: true });
   }
@@ -81,7 +86,7 @@ export class Sketcher {
       lines.push(`${f(x, 10, 4)}${f(y, 10, 4)}${f(0, 10, 4)} ${a.el.padEnd(3)} 0  0  0  0  0  0  0  0  0  0  0  0`);
     }
     for (const b of this.bonds) {
-      lines.push(`${n(index.get(b.a), 3)}${n(index.get(b.b), 3)}${n(b.order, 3)}  0`);
+      lines.push(`${n(index.get(b.a), 3)}${n(index.get(b.b), 3)}${n(b.order, 3)}${n(MOL_STEREO[b.stereo] || 0, 3)}`);
     }
     const charged = this.atoms.filter((a) => a.charge);
     for (let i = 0; i < charged.length; i += 8) {
@@ -113,13 +118,22 @@ export class Sketcher {
     return this.bonds.find((bd) => (bd.a === a && bd.b === b) || (bd.a === b && bd.b === a));
   }
 
-  _addBond(a, b, order = 1) {
+  _addBond(a, b, order = 1, stereo = null) {
     if (a === b) return null;
     const existing = this._bondBetween(a, b);
-    if (existing) { existing.order = order; return existing; }
-    const bond = { id: this.nextId++, a, b, order };
+    if (existing) return Object.assign(existing, { a, b, order, stereo });
+    const bond = { id: this.nextId++, a, b, order, stereo: stereo || null };
     this.bonds.push(bond);
     return bond;
+  }
+
+  _setOrder(bond, order) { bond.order = order; bond.stereo = null; }
+
+  /** Make a bond a wedge/hash; if it already is one, turn it around (narrow end on the other atom). */
+  _setStereo(bond, stereo) {
+    if (bond.stereo === stereo) [bond.a, bond.b] = [bond.b, bond.a];
+    bond.order = 1;
+    bond.stereo = stereo;
   }
 
   _neighbors(id) {
@@ -202,11 +216,11 @@ export class Sketcher {
     return bestAngle;
   }
 
-  _growFrom(atom, el, order) {
+  _growFrom(atom, el, order, stereo = null) {
     const ang = this._freeAngle(atom, order);
     const x = atom.x + BOND_PX * Math.cos(ang), y = atom.y + BOND_PX * Math.sin(ang);
     const target = this._atomNear(x, y, HIT_ATOM, atom.id) || this._addAtom(x, y, el);
-    this._addBond(atom.id, target.id, order);
+    this._addBond(atom.id, target.id, order, stereo);
   }
 
   /** Put an atom at (x, y), reusing an existing one that is already there. */
@@ -312,12 +326,12 @@ export class Sketcher {
 
     if (kind === "move") { if (atom && drag.moved) this._changed(); return; }
 
-    if (drag.moved && atom && (kind === "element" || kind === "bond")) {
+    if (drag.moved && atom && ["element", "bond", "stereo"].includes(kind)) {
       this._save();
       const t = this._dragTarget(atom, drag.now);
       const el = kind === "element" ? value : "C";
       const end = t.atom || this._addAtom(t.x, t.y, el);
-      this._addBond(atom.id, end.id, kind === "bond" ? value : 1);
+      this._addBond(atom.id, end.id, kind === "bond" ? value : 1, kind === "stereo" ? value : null);
       return this._changed();
     }
     if (drag.moved) { this.render(); return; }
@@ -328,18 +342,22 @@ export class Sketcher {
         if (atom.el === value) this._growFrom(atom, "C", 1);
         else atom.el = value;
       } else if (bond) {
-        bond.order = bond.order % 3 + 1;
+        this._setOrder(bond, bond.order % 3 + 1);
       } else {
         this._addAtom(p.x, p.y, value);
       }
     } else if (kind === "bond") {
-      if (bond) bond.order = value === 1 ? bond.order % 3 + 1 : value;
+      if (bond) this._setOrder(bond, value === 1 && !bond.stereo ? bond.order % 3 + 1 : value);
       else if (atom) this._growFrom(atom, "C", value);
       else {
         const a = this._addAtom(p.x - BOND_PX * Math.cos(Math.PI / 6) / 2, p.y + BOND_PX / 4);
         const b = this._addAtom(a.x + BOND_PX * Math.cos(Math.PI / 6), a.y - BOND_PX / 2);
         this._addBond(a.id, b.id, value);
       }
+    } else if (kind === "stereo") {
+      if (bond) this._setStereo(bond, value);
+      else if (atom) this._growFrom(atom, "C", 1, value);
+      else { this.history.pop(); return; }
     } else if (kind === "ring") {
       this._addRing(value.size, value.aromatic, drag.hit, p.x, p.y);
     } else if (kind === "charge") {
@@ -370,6 +388,24 @@ export class Sketcher {
     this._el("line", { x1, y1, x2, y2, class: cls }, g);
   }
 
+  /** Wedge (filled triangle) or hash (short lines), narrow at (x1, y1). */
+  _stereoBond(g, stereo, x1, y1, x2, y2) {
+    const len = Math.hypot(x2 - x1, y2 - y1) || 1;
+    const nx = -(y2 - y1) / len, ny = (x2 - x1) / len;
+    const W = 5; // half width of the wide end
+    if (stereo === "wedge") {
+      this._el("polygon", {
+        points: `${x1},${y1} ${x2 + nx * W},${y2 + ny * W} ${x2 - nx * W},${y2 - ny * W}`, class: "wedge",
+      }, g);
+      return;
+    }
+    const steps = Math.max(4, Math.round(len / 5));
+    for (let i = 1; i <= steps; i++) {
+      const t = i / steps, x = x1 + (x2 - x1) * t, y = y1 + (y2 - y1) * t;
+      this._line(g, x + nx * W * t, y + ny * W * t, x - nx * W * t, y - ny * W * t, "hash");
+    }
+  }
+
   render() {
     const svg = this.svg;
     while (svg.firstChild) svg.removeChild(svg.firstChild);
@@ -385,7 +421,8 @@ export class Sketcher {
       if (this._labelled(q)) { x2 -= ux * 9; y2 -= uy * 9; }
       const nx = -uy, ny = ux;
       if (this.hover?.bond === b.id) this._line(g, x1, y1, x2, y2, "bond-hover");
-      if (b.order === 1) this._line(g, x1, y1, x2, y2);
+      if (b.stereo) this._stereoBond(g, b.stereo, x1, y1, x2, y2);
+      else if (b.order === 1) this._line(g, x1, y1, x2, y2);
       else if (b.order === 2) {
         this._line(g, x1 + nx * 2.5, y1 + ny * 2.5, x2 + nx * 2.5, y2 + ny * 2.5);
         this._line(g, x1 - nx * 2.5, y1 - ny * 2.5, x2 - nx * 2.5, y2 - ny * 2.5);
@@ -411,9 +448,20 @@ export class Sketcher {
       }
     }
 
+    if (this.showNumbers) {
+      this.atoms.forEach((a, i) => {
+        const ang = this._freeAngle(a);
+        const t = this._el("text", {
+          x: a.x + 14 * Math.cos(ang), y: a.y + 14 * Math.sin(ang), class: "atom-number",
+          "text-anchor": "middle", "dominant-baseline": "central",
+        }, g);
+        t.textContent = i + 1;
+      });
+    }
+
     // Preview of the bond being dragged.
     const d = this.drag;
-    if (d && d.moved && d.hit.atom && (this.tool.kind === "element" || this.tool.kind === "bond")) {
+    if (d && d.moved && d.hit.atom && ["element", "bond", "stereo"].includes(this.tool.kind)) {
       const t = this._dragTarget(d.hit.atom, d.now);
       this._line(g, d.hit.atom.x, d.hit.atom.y, t.x, t.y, "bond-preview");
     }

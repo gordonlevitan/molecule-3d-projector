@@ -201,6 +201,66 @@ def test_cage_molecule_adamantane():
     assert result.formula == "C10H16"
 
 
+# ------------------------------------------------------------------ stereochemistry
+
+def drawing_to_molblock(d):
+    """The MOL block the sketcher sends for a drawing it got from to_drawing()."""
+    codes = {None: 0, "wedge": 1, "hash": 6}
+    lines = ["", "  test", "", f"{len(d['atoms']):3d}{len(d['bonds']):3d}  0  0  0  0  0  0  0  0999 V2000"]
+    for a in d["atoms"]:
+        lines.append(f"{a['x']:10.4f}{a['y']:10.4f}{0:10.4f} {a['element']:<3} 0  0  0  0  0  0  0  0  0  0  0  0")
+    for b in d["bonds"]:
+        lines.append(f"{b['a'] + 1:3d}{b['b'] + 1:3d}{b['order']:3d}{codes[b['stereo']]:3d}")
+    return "\n".join(lines + ["M  END"]) + "\n"
+
+
+def alanine(stereo):
+    """CH3 left, COOH right, NH2 up; the wedge/hash bond goes from C2 to N."""
+    return drawing_to_molblock({
+        "atoms": [{"element": el, "x": x, "y": y} for el, x, y in
+                  [("C", -1.3, -0.75), ("C", 0, 0), ("N", 0, 1.5), ("C", 1.3, -0.75), ("O", 2.6, 0), ("O", 1.3, -2.25)]],
+        "bonds": [{"a": a, "b": b, "order": o, "stereo": s} for a, b, o, s in
+                  [(0, 1, 1, None), (1, 2, 1, stereo), (1, 3, 1, None), (3, 4, 2, None), (3, 5, 1, None)]],
+    })
+
+
+@pytest.mark.parametrize("stereo, label", [("wedge", "R"), ("hash", "S")])
+def test_wedge_and_hash_give_opposite_enantiomers(stereo, label):
+    # Checked by hand: N > COOH > CH3 runs clockwise on paper. With N toward the
+    # viewer the H points away, so clockwise is R.
+    for seed in range(1, 5):
+        result = molecule3d.molblock_to_3d(alanine(stereo), seed=seed, conformers=1)
+        assert result.stereocenters == [{"atom": 2, "element": "C", "label": label, "defined": True}]
+
+
+def test_undefined_stereocenter_is_reported():
+    result = molecule3d.molblock_to_3d(alanine(None))
+    assert [(c["atom"], c["defined"]) for c in result.stereocenters] == [(2, False)]
+
+
+def test_no_stereocenters():
+    assert molecule3d.smiles_to_3d("CCO").summary()["stereocenters"] == []
+
+
+@pytest.mark.parametrize("smiles, torsion", [("C/C=C/C", 180), ("C/C=C\\C", 0)])
+def test_cis_and_trans_butene(smiles, torsion):
+    mol = molecule3d.smiles_to_3d(smiles).mol
+    assert abs(T.GetDihedralDeg(mol.GetConformer(), 0, 1, 2, 3)) == pytest.approx(torsion, abs=5)
+
+
+@pytest.mark.parametrize("smiles", [
+    "C[C@H](N)C(=O)O",
+    "C[C@@H](N)C(=O)O",
+    "C/C=C/C",
+    "C/C=C\\C",
+    "C[C@H]1CC[C@@H](C)CC1",
+    "CC(C)CCC[C@@H](C)[C@H]1CC[C@H]2[C@@H]3CC=C4C[C@@H](O)CC[C@]4(C)[C@H]3CC[C@]12C",
+])
+def test_stereo_survives_the_sketcher(smiles):
+    d = molecule3d.to_drawing(molecule3d.from_smiles(smiles))
+    assert molecule3d.molblock_to_3d(drawing_to_molblock(d)).smiles == Chem.CanonSmiles(smiles)
+
+
 # ------------------------------------------------------------------ 2D for the sketcher
 
 def test_to_drawing_is_kekulized_without_hydrogens():

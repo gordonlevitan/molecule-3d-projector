@@ -22,6 +22,9 @@ button.primary:disabled { opacity: .6; cursor: wait; }
 .viewer .placeholder, .sketch .placeholder { color: #9aa3b2; fill: #9aa3b2; font-size: 14px; }
 .viewer .placeholder { text-align: center; margin-top: 200px; }
 .bond { stroke: #222; stroke-width: 2; stroke-linecap: round; }
+.wedge { fill: #222; }
+.hash { stroke: #222; stroke-width: 1.6; }
+.atom-number { font-size: 10px; fill: #7a8394; }
 .bond-hover { stroke: #9cc0ff; stroke-width: 10; stroke-linecap: round; }
 .bond-preview { stroke: #2f5bd3; stroke-width: 2; stroke-dasharray: 4 3; }
 .atom-hover { fill: #9cc0ff; opacity: .6; }
@@ -33,7 +36,7 @@ button.primary:disabled { opacity: .6; cursor: wait; }
 select { font: inherit; font-size: .9rem; padding: 5px; border-radius: 6px; border: 1px solid #cfd5de; }
 .error { color: #b3261e; background: #fdecea; border-radius: 6px; padding: 8px 10px; margin: 10px 0 0; }
 #view-controls { margin-top: 8px; }
-#view-controls label { font-size: .9rem; margin-right: 6px; }
+#toolbar label, #view-controls label { font-size: .9rem; margin-right: 6px; }
 .info { margin-top: 10px; border-collapse: collapse; width: 100%; font-size: .92rem; }
 .info th { text-align: left; color: #5a6475; font-weight: 500; padding: 3px 12px 3px 0; width: 160px; }
 .info td { font-family: ui-monospace, Menlo, monospace; word-break: break-all; }
